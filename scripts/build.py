@@ -9,6 +9,7 @@ Output (in --out)
   latest/meta.json            run time, grid, steps, layer encoding, credits
   latest/step_XXX.bin         one file per forecast step, six layers
   index.html                  short landing page with credits
+  static/                     copied from the repository (coastline file)
   .nojekyll
 """
 
@@ -256,6 +257,9 @@ def main():
 
     meta = write_output(out_dir, run, fields, currents_ok, note)
     write_site(out_dir, meta)
+    static = Path(__file__).resolve().parent.parent / "static"
+    if static.is_dir():
+        shutil.copytree(static, out_dir / "static")
     log(f"Done: {len(meta['steps'])} steps written to {out_dir}")
 
 
