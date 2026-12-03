@@ -8,6 +8,7 @@ Sources
 Output (in --out)
   latest/meta.json            run time, grid, steps, layer encoding, credits
   latest/step_XXX.bin         one file per forecast step, six layers
+  latest/tiles/rRRcCC.bin     10 x 10 degree tiles with every step (route checks)
   index.html                  short landing page with credits
   static/                     copied from the repository (coastline file)
   .nojekyll
@@ -30,6 +31,8 @@ STEPS = list(range(0, 121, 6))
 DLAT = 1.0
 LATS = np.arange(90.0, -90.0 - DLAT / 2, -DLAT)
 LONS = np.arange(-180.0, 180.0 - DLAT / 2, DLAT)
+
+TILE = 10
 
 CUR_DATASET = "cmems_mod_glo_phy-cur_anfc_0.083deg_P1D-m"
 CUR_PRODUCT = "GLOBAL_ANALYSISFORECAST_PHY_001_024"
@@ -167,20 +170,39 @@ def currents_for_steps(run, days, uo, vo):
     return out
 
 
+def write_tiles(latest, cube):
+    """Write the forecast in 10 x 10 degree tiles with every step in one file.
+
+    cube has shape (steps, layers, nlat, nlon) as raw bytes. Each tile file holds
+    the cells of one tile for all steps and layers, ordered step, layer, row, col.
+    A route check then loads a few small tiles instead of every global step file.
+    """
+    tdir = latest / "tiles"
+    tdir.mkdir(exist_ok=True)
+    nlat, nlon = cube.shape[2], cube.shape[3]
+    for r in range(0, (nlat + TILE - 1) // TILE):
+        for c in range(0, nlon // TILE):
+            block = cube[:, :, r * TILE:(r + 1) * TILE, c * TILE:(c + 1) * TILE]
+            (tdir / f"r{r:02d}c{c:02d}.bin").write_bytes(np.ascontiguousarray(block).tobytes())
+
+
 def write_output(out_dir, run, fields, currents_ok, currents_note):
     latest = out_dir / "latest"
     latest.mkdir(parents=True, exist_ok=True)
     n = LATS.size * LONS.size
     blank = np.full((LATS.size, LONS.size), np.nan)
     steps_written = []
+    stack = []
     for h in STEPS:
         if h not in fields["u10"] or h not in fields["swh"]:
             continue
-        parts = [encode(fields[l["name"]].get(h, blank), l).ravel() for l in LAYERS]
-        data = b"".join(p.tobytes() for p in parts)
+        parts = [encode(fields[l["name"]].get(h, blank), l) for l in LAYERS]
+        data = b"".join(p.ravel().tobytes() for p in parts)
         assert len(data) == n * len(LAYERS)
         (latest / f"step_{h:03d}.bin").write_bytes(data)
         steps_written.append(h)
+        stack.append(np.stack([p.view("uint8") for p in parts]))
+    write_tiles(latest, np.stack(stack))
     meta = {
         "run": f"{run:%Y-%m-%dT%H:00Z}",
         "generated": f"{dt.datetime.now(dt.timezone.utc):%Y-%m-%dT%H:%MZ}",
@@ -192,6 +214,12 @@ def write_output(out_dir, run, fields, currents_ok, currents_note):
             "order": "row-major, north to south, west to east",
         },
         "layers": LAYERS,
+        "tiles": {
+            "size": TILE,
+            "file": "tiles/r{row:02d}c{col:02d}.bin",
+            "order": "step, layer, row, col; row 0 starts at lat0, col 0 at lon0; "
+                     "the last tile row has fewer rows",
+        },
         "currents": {"available": currents_ok, "note": currents_note,
                      "dataset": CUR_DATASET, "product": CUR_PRODUCT, "doi": CUR_DOI},
         "notes": [
