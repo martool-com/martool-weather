@@ -55,7 +55,7 @@ CREDITS = [
 
 
 def log(msg):
-    print(f"[{dt.datetime.utcnow():%H:%M:%S}] {msg}", flush=True)
+    print(f"[{dt.datetime.now(dt.timezone.utc):%H:%M:%S}] {msg}", flush=True)
 
 
 def encode(values, layer):
@@ -86,9 +86,9 @@ def fetch_ecmwf(workdir):
     from ecmwf.opendata import Client
 
     last = None
-    for source in ("aws", "ecmwf"):
+    for source in ("ecmwf", "aws"):
         try:
-            client = Client(source=source)
+            client = Client(source=source, maximum_retries=3, retry_after=30)
             run = client.latest(type="fc", stream="wave", param="swh", step=STEPS[-1])
             log(f"ECMWF source {source}, run {run:%Y-%m-%d %H}Z")
             wind = workdir / "wind.grib2"
@@ -182,7 +182,7 @@ def write_output(out_dir, run, fields, currents_ok, currents_note):
         steps_written.append(h)
     meta = {
         "run": f"{run:%Y-%m-%dT%H:00Z}",
-        "generated": f"{dt.datetime.utcnow():%Y-%m-%dT%H:%MZ}",
+        "generated": f"{dt.datetime.now(dt.timezone.utc):%Y-%m-%dT%H:%MZ}",
         "steps": steps_written,
         "file": "step_{step:03d}.bin",
         "grid": {
