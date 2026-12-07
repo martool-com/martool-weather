@@ -283,6 +283,9 @@ def main():
         note = f"Currents could not be fetched in this run: {type(exc).__name__}"
         log(note)
 
+    # Without currents the step files still need the layers; they are written as blanks.
+    fields.setdefault("uo", {})
+    fields.setdefault("vo", {})
     meta = write_output(out_dir, run, fields, currents_ok, note)
     write_site(out_dir, meta)
     static = Path(__file__).resolve().parent.parent / "static"
